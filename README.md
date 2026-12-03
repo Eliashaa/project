@@ -40,8 +40,9 @@ reconstruct-roofs
 The CLI reads `data/sample_roofdata_50/` and looks for a GML dataset in
 `data/fkb_data/`. A `.gfs` file describes the schema only. When the GML is
 absent, the CLI uses an approximate LiDAR hull footprint and records
-`lidar_hull` as the footprint source in `run.json`. This mode lacks FKB
-ridge lines and can simplify multi-plane roofs to a single face. The sample
+`lidar_hull` as the footprint source in `run.json`. Without FKB structural
+lines, the pipeline infers roof splits from supported intersections between
+fitted planes. Complex roofs can still have missing or spurious splits. The sample
 LAZ files can be processed without CRS metadata in this mode.
 
 To supply paths explicitly:

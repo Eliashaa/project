@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True, slots=True)
 class SegmentationConfig:
+    max_slope_degrees: float = 65.0
     distance_threshold: float = 0.12
     min_inliers: int = 40
     max_planes: int = 12

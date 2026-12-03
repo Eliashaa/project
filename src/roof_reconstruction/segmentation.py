@@ -41,6 +41,7 @@ def _ransac(
 ) -> tuple[tuple[np.ndarray, float] | None, np.ndarray]:
     best = np.empty(0, dtype=np.int64)
     best_error = np.inf
+    min_vertical_normal = np.cos(np.deg2rad(config.max_slope_degrees))
 
     for _ in range(config.iterations):
         sample = points[rng.choice(len(points), 3, replace=False)]
@@ -49,7 +50,7 @@ def _ransac(
             continue
         normal, offset = model
         # Roofs cannot be vertical; rejecting them also prevents unstable z evaluation.
-        if abs(float(normal[2])) < 0.15:
+        if normal[2] < min_vertical_normal:
             continue
         distances = point_plane_distances(points, normal, offset)
         inliers = np.flatnonzero(distances <= config.distance_threshold)
@@ -59,7 +60,10 @@ def _ransac(
 
     if len(best) < config.min_inliers:
         return None, np.empty(0, dtype=np.int64)
-    return plane_from_points(points[best]), best
+    refined = plane_from_points(points[best])
+    if refined is None or refined[0][2] < min_vertical_normal:
+        return None, np.empty(0, dtype=np.int64)
+    return refined, best
 
 
 def segment_planes(

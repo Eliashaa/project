@@ -6,7 +6,13 @@ from shapely.geometry import MultiPoint
 from .config import ReconstructionConfig
 from .evaluation import evaluate
 from .footprints import footprint_from_lines, select_near_cloud
-from .geometry import assign_cells, merge_coplanar_faces, prepare_split_lines, split_footprint
+from .geometry import (
+    assign_cells,
+    merge_coplanar_faces,
+    prepare_split_lines,
+    split_at_plane_intersections,
+    split_footprint,
+)
 from .models import ReconstructionResult
 from .segmentation import segment_planes
 from .walls import create_walls
@@ -44,7 +50,10 @@ class RoofReconstructor:
         split_lines = prepare_split_lines(
             [nearby.get("ridge"), nearby.get("building_line")], footprint, geo
         )
-        cells = split_footprint(footprint, split_lines, geo.min_cell_area)
+        if split_lines:
+            cells = split_footprint(footprint, split_lines, geo.min_cell_area)
+        else:
+            cells = split_at_plane_intersections(footprint, planes, points, geo)
         faces = merge_coplanar_faces(assign_cells(cells, planes, points, geo), planes)
         if not faces:
             raise ReconstructionError("no footprint cells have sufficient plane support")

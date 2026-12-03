@@ -2,7 +2,7 @@ import numpy as np
 from shapely.geometry import LineString, Polygon
 
 from roof_reconstruction.config import GeometryConfig
-from roof_reconstruction.geometry import assign_cells, split_footprint
+from roof_reconstruction.geometry import assign_cells, split_at_plane_intersections, split_footprint
 from roof_reconstruction.models import Plane
 
 
@@ -26,4 +26,7 @@ def test_split_and_lift_gable_roof():
     assert len(faces) == 2
     assert {face.plane_index for face in faces} == {0, 1}
     assert all(np.isfinite(face.coordinates).all() for face in faces)
+    inferred = split_at_plane_intersections(footprint, planes, points, GeometryConfig())
+    assert len(inferred) == 2
+    assert {face.plane_index for face in assign_cells(inferred, planes, points, GeometryConfig())} == {0, 1}
 

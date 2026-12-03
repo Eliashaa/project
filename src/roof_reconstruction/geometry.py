@@ -1,10 +1,11 @@
 """Footprint subdivision and construction of three-dimensional roof faces."""
 
 from collections.abc import Iterable
+from itertools import combinations
 
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import polygonize, snap, unary_union
+from shapely.geometry import LineString, MultiPoint, Point, Polygon
+from shapely.ops import polygonize, snap, split, unary_union
 
 from .config import GeometryConfig
 from .models import Plane, RoofFace
@@ -56,6 +57,43 @@ def split_footprint(footprint: Polygon, lines: list[LineString], min_area: float
     return [p for p in cells if p.geom_type == "Polygon" and p.area >= min_area]
 
 
+def split_at_plane_intersections(
+    footprint: Polygon, planes: list[Plane], points: np.ndarray, config: GeometryConfig
+) -> list[Polygon]:
+    """Use a plane intersection as a ridge where both segments support it."""
+    origin = np.asarray(footprint.centroid.coords[0])
+    xmin, ymin, xmax, ymax = footprint.bounds
+    span = np.hypot(xmax - xmin, ymax - ymin)
+    slopes = [-plane.normal[:2] / plane.normal[2] for plane in planes]
+    samples = [points[plane.indices, :2] for plane in planes]
+    tolerance = max(0.5, 2 * config.cell_point_buffer)
+    supports = [MultiPoint(xy).convex_hull.buffer(tolerance + 1e-8) for xy in samples]
+    cells = [footprint]
+    for i, j in combinations(range(len(planes)), 2):
+        gradient = slopes[i] - slopes[j]
+        magnitude = np.linalg.norm(gradient)
+        if magnitude < 0.05:
+            continue
+        normal = gradient / magnitude
+        shift = float((planes[i].z_at(origin) - planes[j].z_at(origin)) / magnitude)
+        if abs(shift) > span:
+            continue
+        anchor = origin - shift * normal
+        direction = np.array([-normal[1], normal[0]])
+        line = LineString([anchor - 2 * span * direction, anchor + 2 * span * direction])
+        if line.intersection(supports[i]).intersection(supports[j]).length < tolerance:
+            continue
+        side_i, side_j = [np.median((samples[k] - anchor) @ normal) for k in (i, j)]
+        if side_i * side_j >= 0:
+            continue
+        refined = []
+        for cell in cells:
+            parts = list(split(cell, line).geoms)
+            refined.extend(parts if all(p.area >= config.min_cell_area for p in parts) else [cell])
+        cells = refined
+    return cells
+
+
 def assign_cells(
     cells: list[Polygon],
     planes: list[Plane],
@@ -66,7 +104,8 @@ def assign_cells(
     faces: list[RoofFace] = []
     for cell in cells:
         test_area = cell.buffer(config.cell_point_buffer)
-        best: tuple[int, np.ndarray] | None = None
+        best: tuple[int, int, float] | None = None
+        best_score = -np.inf
         for plane_index, plane in enumerate(planes):
             segment = points[plane.indices]
             inside = np.fromiter(
@@ -75,22 +114,27 @@ def assign_cells(
                 count=len(segment),
             )
             support = segment[inside]
-            if best is None or len(support) > len(best[1]):
-                best = plane_index, support
-        if best is None or len(best[1]) < config.min_cell_points:
+            count = len(support)
+            if count < config.min_cell_points:
+                continue
+            residual = support @ plane.normal + plane.offset
+            rmse = float(np.sqrt(np.mean(residual**2)))
+            score = 2 * count - 15 * rmse + 30 * count / len(segment)
+            if score > best_score:
+                best, best_score = (plane_index, count, rmse), score
+        if best is None:
             continue
-        plane_index, support = best
+        plane_index, count, rmse = best
         xy = np.asarray(cell.exterior.coords[:-1], dtype=float)
         z = planes[plane_index].z_at(xy)
         xyz = np.column_stack((xy, z))
-        residual = np.abs(support @ planes[plane_index].normal + planes[plane_index].offset)
         faces.append(
             RoofFace(
                 geometry=cell,
                 plane_index=plane_index,
                 coordinates=xyz,
-                support_count=len(support),
-                support_rmse=float(np.sqrt(np.mean(residual**2))),
+                support_count=count,
+                support_rmse=rmse,
             )
         )
     return faces
