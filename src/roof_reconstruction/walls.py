@@ -1,5 +1,7 @@
 """Construct vertical wall faces along a reconstructed footprint."""
 
+from itertools import pairwise
+
 import numpy as np
 from shapely.geometry import Point
 
@@ -21,7 +23,7 @@ def roof_height(xy: np.ndarray, faces: list[RoofFace]) -> float:
 def create_walls(footprint, faces: list[RoofFace], ground_z: float) -> list[np.ndarray]:
     walls: list[np.ndarray] = []
     coords = np.asarray(footprint.exterior.coords, dtype=float)
-    for start, end in zip(coords[:-1], coords[1:]):
+    for start, end in pairwise(coords):
         z1, z2 = roof_height(start, faces), roof_height(end, faces)
         if max(z1, z2) <= ground_z + 0.1:
             continue

@@ -5,6 +5,7 @@ from pathlib import Path
 import geopandas as gpd
 import laspy
 import numpy as np
+from pyogrio.errors import DataLayerError
 
 
 def load_point_cloud(path: str | Path) -> tuple[np.ndarray, object | None]:
@@ -26,7 +27,7 @@ def point_cloud_files(folder: str | Path) -> list[Path]:
 def _read_optional_layer(path: Path, layer: str, crs):
     try:
         data = gpd.read_file(path, layer=layer)
-    except Exception:
+    except (DataLayerError, ValueError):
         return gpd.GeoDataFrame(geometry=[], crs=crs)
     if crs is not None and data.crs is not None and data.crs != crs:
         data = data.to_crs(crs)
