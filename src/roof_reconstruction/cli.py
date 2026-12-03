@@ -17,8 +17,8 @@ from .visualization import plot_diagnostic
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument("--point-cloud-dir", type=Path, required=True)
-    result.add_argument("--fkb", type=Path, required=True, help="FKB GML/GeoPackage dataset")
+    result.add_argument("--point-cloud-dir", type=Path, default=Path("data/sample_roofdata_50"))
+    result.add_argument("--fkb", type=Path, help="FKB GML/GeoPackage dataset")
     result.add_argument("--output", type=Path, default=Path("results"))
     result.add_argument("--limit", type=int, help="Process at most this many files")
     result.add_argument("--ground-z", type=float, help="Fixed base elevation for every building")
@@ -55,7 +55,17 @@ def run(args: argparse.Namespace) -> int:
     if args.limit is not None and args.limit < 1:
         raise ValueError("--limit must be at least one")
     config = _configuration(args)
-    layers = load_vector_layers(args.fkb)
+    vector_path = args.fkb
+    if vector_path is None:
+        candidates = sorted(Path("data/fkb_data").glob("*.gml"))
+        if len(candidates) > 1:
+            raise ValueError("Multiple FKB datasets found; select one with --fkb")
+        vector_path = next(iter(candidates), None)
+    if vector_path and vector_path.suffix.lower() == ".gfs":
+        raise ValueError("--fkb requires a .gml or .gpkg dataset; .gfs only describes its schema")
+    layers = load_vector_layers(vector_path) if vector_path else None
+    if layers is None:
+        print("No FKB GML found. Using approximate LiDAR hull footprints.", file=sys.stderr)
     files = point_cloud_files(args.point_cloud_dir)
     if args.limit:
         files = files[: args.limit]
@@ -69,9 +79,13 @@ def run(args: argparse.Namespace) -> int:
         started = time.perf_counter()
         try:
             points, las_crs = load_point_cloud(path)
-            validate_crs(las_crs, layers["boundary"].crs, args.allow_missing_crs)
+            crs = layers["boundary"].crs if layers else las_crs
+            if layers:
+                validate_crs(las_crs, crs, args.allow_missing_crs)
+            elif crs is not None and not crs.is_projected:
+                raise ValueError("Point cloud must use projected coordinates")
             result = reconstructor.reconstruct(points, path.stem)
-            srs_name = layers["boundary"].crs.to_string() if layers["boundary"].crs else None
+            srs_name = crs.to_string() if crs else None
             write_citygml(result, args.output / "citygml" / f"{path.stem}.gml", srs_name)
             if not args.no_plots:
                 plot_diagnostic(points, result, args.output / "plots" / f"{path.stem}.png")
@@ -90,7 +104,8 @@ def run(args: argparse.Namespace) -> int:
         "processed": len(rows),
         "failed": failures,
         "input_directory": str(args.point_cloud_dir.resolve()),
-        "vector_dataset": str(args.fkb.resolve()),
+        "vector_dataset": str(vector_path.resolve()) if vector_path else None,
+        "footprint_source": "fkb" if layers else "lidar_hull",
     }
     (args.output / "run.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return 1 if failures else 0

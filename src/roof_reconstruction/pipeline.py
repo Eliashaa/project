@@ -1,6 +1,7 @@
 """End-to-end orchestration for one building point cloud."""
 
 import numpy as np
+from shapely.geometry import MultiPoint
 
 from .config import ReconstructionConfig
 from .evaluation import evaluate
@@ -16,7 +17,7 @@ class ReconstructionError(RuntimeError):
 
 
 class RoofReconstructor:
-    def __init__(self, vector_layers: dict, config: ReconstructionConfig | None = None):
+    def __init__(self, vector_layers: dict | None, config: ReconstructionConfig | None = None):
         self.layers = vector_layers
         self.config = config or ReconstructionConfig()
 
@@ -29,9 +30,15 @@ class RoofReconstructor:
         geo = self.config.geometry
         nearby = {
             name: select_near_cloud(layer, points, geo.search_radius, geo.hull_buffer)
-            for name, layer in self.layers.items()
+            for name, layer in (self.layers or {}).items()
         }
-        footprint = footprint_from_lines(nearby["boundary"], points, geo.min_cell_area)
+        if self.layers is None:
+            roof_xy = points[np.concatenate([plane.indices for plane in planes]), :2]
+            footprint = MultiPoint(roof_xy).convex_hull.simplify(0.15)
+            if footprint.geom_type != "Polygon" or footprint.area < geo.min_cell_area:
+                raise ReconstructionError("roof points do not form a usable footprint")
+        else:
+            footprint = footprint_from_lines(nearby["boundary"], points, geo.min_cell_area)
         if footprint is None:
             raise ReconstructionError("nearby boundary lines do not form a footprint")
         split_lines = prepare_split_lines(

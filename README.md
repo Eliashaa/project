@@ -31,8 +31,20 @@ source .venv/bin/activate
 python -m pip install -e ".[dev]"
 ```
 
-Place data anywhere; it is not committed because LAZ and FKB files are large.
-The reference dataset can be used without copying it:
+From the project directory, run the supplied sample layout with:
+
+```bash
+reconstruct-roofs
+```
+
+The CLI reads `data/sample_roofdata_50/` and looks for a GML dataset in
+`data/fkb_data/`. A `.gfs` file describes the schema only. When the GML is
+absent, the CLI uses an approximate LiDAR hull footprint and records
+`lidar_hull` as the footprint source in `run.json`. This mode lacks FKB
+ridge lines and can simplify multi-plane roofs to a single face. The sample
+LAZ files can be processed without CRS metadata in this mode.
+
+To supply paths explicitly:
 
 ```bash
 reconstruct-roofs \

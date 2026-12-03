@@ -34,7 +34,11 @@ def _surface(parent, kind: str, surface_id: str, coordinates: np.ndarray, srs_na
     exterior = ET.SubElement(polygon, _q("gml", "exterior"))
     ring = ET.SubElement(exterior, _q("gml", "LinearRing"))
     pos_list = ET.SubElement(ring, _q("gml", "posList"), {"srsDimension": "3"})
-    closed = np.vstack((coordinates, coordinates[0])) if not np.allclose(coordinates[0], coordinates[-1]) else coordinates
+    closed = (
+        coordinates
+        if np.array_equal(coordinates[0], coordinates[-1])
+        else np.vstack((coordinates, coordinates[0]))
+    )
     pos_list.text = " ".join(f"{value:.3f}" for value in closed.ravel())
 
 
