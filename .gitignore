@@ -1,0 +1,17 @@
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Large/source data and generated products
+data/raw/
+sample_roofdata_50/
+fkb_data/*.gml
+results/
+
