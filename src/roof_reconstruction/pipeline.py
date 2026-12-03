@@ -1,0 +1,53 @@
+"""End-to-end orchestration for one building point cloud."""
+
+import numpy as np
+
+from .config import ReconstructionConfig
+from .evaluation import evaluate
+from .footprints import footprint_from_lines, select_near_cloud
+from .geometry import assign_cells, merge_coplanar_faces, prepare_split_lines, split_footprint
+from .models import ReconstructionResult
+from .segmentation import segment_planes
+from .walls import create_walls
+
+
+class ReconstructionError(RuntimeError):
+    """Raised when input is valid but a model cannot be reconstructed."""
+
+
+class RoofReconstructor:
+    def __init__(self, vector_layers: dict, config: ReconstructionConfig | None = None):
+        self.layers = vector_layers
+        self.config = config or ReconstructionConfig()
+
+    def reconstruct(self, points: np.ndarray, building_id: str) -> ReconstructionResult:
+        points = np.asarray(points, dtype=float)
+        planes, leftover = segment_planes(points, self.config.segmentation)
+        if not planes:
+            raise ReconstructionError("no roof planes met the support threshold")
+
+        geo = self.config.geometry
+        nearby = {
+            name: select_near_cloud(layer, points, geo.search_radius, geo.hull_buffer)
+            for name, layer in self.layers.items()
+        }
+        footprint = footprint_from_lines(nearby["boundary"], points, geo.min_cell_area)
+        if footprint is None:
+            raise ReconstructionError("nearby boundary lines do not form a footprint")
+        split_lines = prepare_split_lines(
+            [nearby.get("ridge"), nearby.get("building_line")], footprint, geo
+        )
+        cells = split_footprint(footprint, split_lines, geo.min_cell_area)
+        faces = merge_coplanar_faces(assign_cells(cells, planes, points, geo), planes)
+        if not faces:
+            raise ReconstructionError("no footprint cells have sufficient plane support")
+
+        result = ReconstructionResult(building_id, footprint, planes, faces, [], leftover)
+        if self.config.walls.enabled:
+            ground = self.config.walls.ground_z
+            if ground is None:
+                ground = min(float(face.coordinates[:, 2].min()) for face in faces) - self.config.walls.inferred_height
+            result.walls = create_walls(footprint, faces, ground)
+        result.metrics = evaluate(result, len(points))
+        return result
+
