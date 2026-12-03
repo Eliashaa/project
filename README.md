@@ -34,16 +34,17 @@ python -m pip install -e ".[dev]"
 From the project directory, run the supplied sample layout with:
 
 ```bash
-reconstruct-roofs
+reconstruct-roofs --allow-missing-crs
 ```
 
-The CLI reads `data/sample_roofdata_50/` and looks for a GML dataset in
-`data/fkb_data/`. A `.gfs` file describes the schema only. When the GML is
-absent, the CLI uses an approximate LiDAR hull footprint and records
-`lidar_hull` as the footprint source in `run.json`. Without FKB structural
-lines, the pipeline infers roof splits from supported intersections between
-fitted planes. Complex roofs can still have missing or spurious splits. The sample
-LAZ files can be processed without CRS metadata in this mode.
+The CLI reads `data/sample_roofdata_50/` and requires an FKB GML or
+GeoPackage in `data/fkb_data/` or via `--fkb`. A `.gfs` file describes
+the schema only. The FKB workflow uses mapped roof edges and structural
+lines. When there are no usable structural lines, the footprint is one cell.
+For an approximate preview from the LAZ files alone, use `--lidar-only`.
+That mode estimates a hull footprint and infers splits from plane intersections.
+The bundled Trondheim LAZ files lack CRS metadata. The example command assumes
+they use the same coordinates as the supplied Trondheim FKB dataset.
 
 To supply paths explicitly:
 

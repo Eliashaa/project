@@ -70,35 +70,71 @@ def segment_planes(
     points: np.ndarray,
     config: SegmentationConfig | None = None,
 ) -> tuple[list[Plane], np.ndarray]:
-    """Extract dominant planes until support becomes too small."""
+    """Extract candidate planes, then refine their competing point assignments."""
     config = config or SegmentationConfig()
+    original_indices = np.flatnonzero(np.all(np.isfinite(points), axis=1)) if (
+        np.ndim(points) == 2 and np.shape(points)[1] == 3
+    ) else np.empty(0, dtype=int)
     points = _validate_points(points)
+    centre = points.mean(axis=0)
+    local_points = points - centre
     remaining_indices = np.arange(len(points))
-    planes: list[Plane] = []
+    models: list[tuple[np.ndarray, float]] = []
     rng = np.random.default_rng(config.seed)
     minimum_remaining = max(3, int(np.ceil(len(points) * config.min_remaining_ratio)))
 
     for _ in range(config.max_planes):
         if len(remaining_indices) < max(config.min_inliers, minimum_remaining):
             break
-        current = points[remaining_indices]
+        current = local_points[remaining_indices]
         model, local_inliers = _ransac(current, config, rng)
         if model is None:
             break
-        normal, offset = model
-        global_inliers = remaining_indices[local_inliers]
-        residuals = point_plane_distances(points[global_inliers], normal, offset)
-        planes.append(
-            Plane(
-                normal=normal,
-                offset=offset,
-                indices=global_inliers,
-                rmse=float(np.sqrt(np.mean(residuals**2))),
-            )
-        )
+        models.append(model)
         keep = np.ones(len(remaining_indices), dtype=bool)
         keep[local_inliers] = False
         remaining_indices = remaining_indices[keep]
 
-    return planes, points[remaining_indices]
+    if not models:
+        return [], points
+
+    def assign():
+        distances = np.column_stack([
+            point_plane_distances(local_points, normal, offset) for normal, offset in models
+        ])
+        labels = distances.argmin(axis=1)
+        residuals = distances[np.arange(len(points)), labels]
+        labels[residuals > config.distance_threshold] = -1
+        return labels, residuals
+
+    min_vertical_normal = np.cos(np.deg2rad(config.max_slope_degrees))
+    for _ in range(5):
+        labels, _ = assign()
+        for index in range(len(models)):
+            support = local_points[labels == index]
+            if len(support) < config.min_inliers:
+                continue
+            refined = plane_from_points(support)
+            if refined is not None and refined[0][2] >= min_vertical_normal:
+                models[index] = refined
+
+    while models:
+        labels, residuals = assign()
+        keep = [np.count_nonzero(labels == i) >= config.min_inliers for i in range(len(models))]
+        if all(keep):
+            break
+        models = [model for model, supported in zip(models, keep) if supported]
+    if not models:
+        return [], points
+
+    planes = []
+    for index, (normal, offset) in enumerate(models):
+        mask = labels == index
+        planes.append(Plane(
+            normal=normal,
+            offset=offset - float(normal @ centre),
+            indices=original_indices[mask],
+            rmse=float(np.sqrt(np.mean(residuals[mask] ** 2))),
+        ))
+    return planes, points[labels == -1]
 

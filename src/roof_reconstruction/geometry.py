@@ -41,6 +41,8 @@ def prepare_split_lines(line_layers: Iterable, footprint: Polygon, config: Geome
             continue
         for geometry in layer.geometry:
             for line in _line_parts(geometry):
+                if not line.intersects(footprint.buffer(config.line_snap_tolerance)):
+                    continue
                 clipped = _extend_line(line, config.line_extension).intersection(footprint)
                 for part in _line_parts(clipped):
                     aligned = snap(part, footprint.boundary, config.line_snap_tolerance)

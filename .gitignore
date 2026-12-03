@@ -13,5 +13,6 @@ dist/
 data/raw/
 sample_roofdata_50/
 fkb_data/*.gml
+/data/fkb_data/*.gml
 results/
 

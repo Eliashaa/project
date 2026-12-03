@@ -26,7 +26,7 @@ def point_cloud_files(folder: str | Path) -> list[Path]:
 
 def _read_optional_layer(path: Path, layer: str, crs):
     try:
-        data = gpd.read_file(path, layer=layer)
+        data = gpd.read_file(path, layer=layer, engine="pyogrio", force_2d=True)
     except (DataLayerError, ValueError):
         return gpd.GeoDataFrame(geometry=[], crs=crs)
     if crs is not None and data.crs is not None and data.crs != crs:
@@ -38,7 +38,7 @@ def load_vector_layers(path: str | Path) -> dict[str, gpd.GeoDataFrame]:
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"Vector dataset does not exist: {path}")
-    boundary = gpd.read_file(path, layer="Takkant")
+    boundary = gpd.read_file(path, layer="Takkant", engine="pyogrio", force_2d=True)
     if boundary.empty:
         raise ValueError("Takkant layer contains no features")
     if boundary.crs is not None and not boundary.crs.is_projected:

@@ -19,6 +19,9 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--point-cloud-dir", type=Path, default=Path("data/sample_roofdata_50"))
     result.add_argument("--fkb", type=Path, help="FKB GML/GeoPackage dataset")
+    result.add_argument(
+        "--lidar-only", action="store_true", help="Use approximate footprints without FKB"
+    )
     result.add_argument("--output", type=Path, default=Path("results"))
     result.add_argument("--limit", type=int, help="Process at most this many files")
     result.add_argument("--ground-z", type=float, help="Fixed base elevation for every building")
@@ -56,16 +59,24 @@ def run(args: argparse.Namespace) -> int:
         raise ValueError("--limit must be at least one")
     config = _configuration(args)
     vector_path = args.fkb
-    if vector_path is None:
-        candidates = sorted(Path("data/fkb_data").glob("*.gml"))
+    if args.lidar_only and vector_path is not None:
+        raise ValueError("--lidar-only and --fkb cannot be used together")
+    if vector_path is None and not args.lidar_only:
+        folder = Path("data/fkb_data")
+        candidates = sorted(p for p in folder.iterdir() if p.suffix.lower() in {".gml", ".gpkg"}) if folder.is_dir() else []
         if len(candidates) > 1:
             raise ValueError("Multiple FKB datasets found; select one with --fkb")
         vector_path = next(iter(candidates), None)
+        if vector_path is None:
+            raise FileNotFoundError(
+                "No FKB geometry in data/fkb_data. Add the matching .gml or pass --fkb. "
+                "The .gfs file is only a schema. Use --lidar-only for approximate previews."
+            )
     if vector_path and vector_path.suffix.lower() == ".gfs":
         raise ValueError("--fkb requires a .gml or .gpkg dataset; .gfs only describes its schema")
     layers = load_vector_layers(vector_path) if vector_path else None
     if layers is None:
-        print("No FKB GML found. Using approximate LiDAR hull footprints.", file=sys.stderr)
+        print("Using approximate LiDAR hull footprints (--lidar-only).", file=sys.stderr)
     files = point_cloud_files(args.point_cloud_dir)
     if args.limit:
         files = files[: args.limit]

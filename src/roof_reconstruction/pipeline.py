@@ -50,7 +50,7 @@ class RoofReconstructor:
         split_lines = prepare_split_lines(
             [nearby.get("ridge"), nearby.get("building_line")], footprint, geo
         )
-        if split_lines:
+        if self.layers is not None:
             cells = split_footprint(footprint, split_lines, geo.min_cell_area)
         else:
             cells = split_at_plane_intersections(footprint, planes, points, geo)

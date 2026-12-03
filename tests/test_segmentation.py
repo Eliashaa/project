@@ -21,6 +21,12 @@ def test_segment_planes_finds_two_deterministic_roof_faces():
     assert len(leftover) < 10
     assert [plane.indices.tolist() for plane in first] == [plane.indices.tolist() for plane in second]
     assert max(plane.rmse for plane in first) < 0.02
+    distances = np.column_stack(
+        [np.abs(points @ plane.normal + plane.offset) for plane in first]
+    )
+    for index, plane in enumerate(first):
+        assert np.all(distances[plane.indices].argmin(axis=1) == index)
+        assert np.all(distances[plane.indices, index] <= config.distance_threshold)
 
 
 def test_segment_planes_rejects_bad_shape():
