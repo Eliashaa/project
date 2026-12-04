@@ -41,6 +41,8 @@ The CLI reads `data/sample_roofdata_50/` and requires an FKB GML or
 GeoPackage in `data/fkb_data/` or via `--fkb`. A `.gfs` file describes
 the schema only. The FKB workflow uses mapped roof edges and structural
 lines. When there are no usable structural lines, the footprint is one cell.
+Adjacent roof faces share seam elevations in the export. If matching those
+elevations bends a face, CityGML stores planar triangles within that roof surface.
 For an approximate preview from the LAZ files alone, use `--lidar-only`.
 That mode estimates a hull footprint and infers splits from plane intersections.
 The bundled Trondheim LAZ files lack CRS metadata. The example command assumes

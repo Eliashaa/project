@@ -1,7 +1,8 @@
 """Footprint subdivision and construction of three-dimensional roof faces."""
 
 from collections.abc import Iterable
-from itertools import combinations
+from dataclasses import replace
+from itertools import combinations, pairwise
 
 import numpy as np
 from shapely.geometry import LineString, MultiPoint, Point, Polygon
@@ -156,4 +157,37 @@ def merge_coplanar_faces(faces: list[RoofFace], planes: list[Plane]) -> list[Roo
             rmse = sum(face.support_count * face.support_rmse for face in group) / max(weight, 1)
             merged.append(RoofFace(polygon, plane_index, xyz, weight, rmse))
     return merged
+
+
+def stitch_roof_faces(faces: list[RoofFace]) -> list[RoofFace]:
+    """Share XYZ vertices at ridges, including vertices along a neighbor's edge."""
+    if len(faces) < 2:
+        return faces
+    vertices = np.unique(np.round(np.vstack([f.coordinates[:, :2] for f in faces]), 6), axis=0)
+    rings = []
+    heights: dict[tuple[float, float], list[float]] = {}
+    for face in faces:
+        ring = []
+        closed = np.vstack((face.coordinates, face.coordinates[0]))
+        for start, end in pairwise(closed):
+            delta = end[:2] - start[:2]
+            length = np.linalg.norm(delta)
+            if length < 1e-6:
+                continue
+            relative = vertices - start[:2]
+            fraction = relative @ delta / length**2
+            distance = np.linalg.norm(relative - fraction[:, None] * delta, axis=1)
+            on_edge = np.flatnonzero(
+                (distance < 1e-6) & (fraction >= -1e-6 / length) & (fraction < 1 - 1e-6 / length)
+            )
+            for index in on_edge[np.argsort(fraction[on_edge])]:
+                xy = tuple(vertices[index])
+                ring.append(xy)
+                z = start[2] + fraction[index] * (end[2] - start[2])
+                heights.setdefault(xy, []).append(float(z))
+        rings.append(ring)
+    return [
+        replace(face, coordinates=np.array([[*xy, np.mean(heights[xy])] for xy in ring]))
+        for face, ring in zip(faces, rings, strict=True)
+    ]
 

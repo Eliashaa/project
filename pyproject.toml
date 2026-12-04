@@ -13,7 +13,7 @@ dependencies = [
   "laspy[lazrs]>=2.5",
   "matplotlib>=3.8",
   "numpy>=1.26",
-  "shapely>=2.0",
+  "shapely>=2.1",
 ]
 
 [project.optional-dependencies]

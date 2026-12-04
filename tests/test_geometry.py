@@ -2,8 +2,13 @@ import numpy as np
 from shapely.geometry import LineString, Polygon
 
 from roof_reconstruction.config import GeometryConfig
-from roof_reconstruction.geometry import assign_cells, split_at_plane_intersections, split_footprint
-from roof_reconstruction.models import Plane
+from roof_reconstruction.geometry import (
+    assign_cells,
+    split_at_plane_intersections,
+    split_footprint,
+    stitch_roof_faces,
+)
+from roof_reconstruction.models import Plane, RoofFace
 
 
 def test_split_and_lift_gable_roof():
@@ -29,4 +34,14 @@ def test_split_and_lift_gable_roof():
     inferred = split_at_plane_intersections(footprint, planes, points, GeometryConfig())
     assert len(inferred) == 2
     assert {face.plane_index for face in assign_cells(inferred, planes, points, GeometryConfig())} == {0, 1}
+
+
+def test_stitch_inserts_shared_edge_vertex_and_equalizes_heights():
+    left = np.array([[0, 0, 4], [1, 0, 4], [1, 2, 4], [0, 2, 4]])
+    right = np.array([[1, 0, 4.2], [2, 0, 4.2], [2, 2, 4.2], [1, 2, 4.2], [1, 1, 4.2]])
+    faces = [RoofFace(Polygon(ring[:, :2]), i, ring, 20, 0) for i, ring in enumerate((left, right))]
+    stitched = stitch_roof_faces(faces)
+    seams = [sorted(map(tuple, face.coordinates[face.coordinates[:, 0] == 1])) for face in stitched]
+    np.testing.assert_allclose(seams[0], [(1, 0, 4.1), (1, 1, 4.1), (1, 2, 4.1)])
+    assert seams[0] == seams[1]
 

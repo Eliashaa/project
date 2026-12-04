@@ -5,6 +5,8 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import numpy as np
+from shapely import constrained_delaunay_triangles
+from shapely.geometry import Polygon
 
 from .models import ReconstructionResult
 
@@ -21,6 +23,19 @@ def _q(prefix: str, name: str) -> str:
     return f"{{{NS[prefix]}}}{name}"
 
 
+def _planar_patches(coordinates: np.ndarray) -> list[np.ndarray]:
+    local = coordinates - coordinates[0]
+    _, _, vh = np.linalg.svd(local, full_matrices=False)
+    if np.max(np.abs(local @ vh[-1])) < 0.0005:
+        return [coordinates]
+    heights = {tuple(vertex[:2]): vertex[2] for vertex in coordinates}
+    triangles = constrained_delaunay_triangles(Polygon(coordinates[:, :2]))
+    return [
+        np.array([[x, y, heights[x, y]] for x, y in triangle.exterior.coords[:-1]])
+        for triangle in triangles.geoms
+    ]
+
+
 def _surface(parent, kind: str, surface_id: str, coordinates: np.ndarray, srs_name: str | None):
     bounded = ET.SubElement(parent, _q("bldg", "boundedBy"))
     surface = ET.SubElement(bounded, _q("bldg", kind), {_q("gml", "id"): surface_id})
@@ -29,8 +44,14 @@ def _surface(parent, kind: str, surface_id: str, coordinates: np.ndarray, srs_na
     if srs_name:
         attributes["srsName"] = srs_name
     multi = ET.SubElement(lod, _q("gml", "MultiSurface"), attributes)
+    patches = _planar_patches(coordinates) if kind == "RoofSurface" else [coordinates]
+    for index, patch in enumerate(patches):
+        _polygon(multi, f"{surface_id}-poly-{index}", patch)
+
+
+def _polygon(multi, polygon_id: str, coordinates: np.ndarray):
     member = ET.SubElement(multi, _q("gml", "surfaceMember"))
-    polygon = ET.SubElement(member, _q("gml", "Polygon"), {_q("gml", "id"): f"{surface_id}-poly"})
+    polygon = ET.SubElement(member, _q("gml", "Polygon"), {_q("gml", "id"): polygon_id})
     exterior = ET.SubElement(polygon, _q("gml", "exterior"))
     ring = ET.SubElement(exterior, _q("gml", "LinearRing"))
     pos_list = ET.SubElement(ring, _q("gml", "posList"), {"srsDimension": "3"})
