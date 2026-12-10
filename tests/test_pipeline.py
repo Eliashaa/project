@@ -32,4 +32,11 @@ def test_pipeline_reconstructs_synthetic_flat_roof():
     assert len(result.walls) == 4
     assert result.metrics["roof_coverage"] == 1.0
     assert result.metrics["roof_rmse"] < 1e-10
+    assert result.metrics["footprint_repaired"] == 0
+
+    boundary_lines[-1] = LineString([(0, 6), (0, 0.2)])
+    layers["boundary"] = gpd.GeoDataFrame(geometry=boundary_lines, crs="EPSG:25832")
+    repaired = RoofReconstructor(layers, config).reconstruct(points, "synthetic-open")
+    assert repaired.footprint.equals(result.footprint)
+    assert repaired.metrics["footprint_repaired"] == 1
 

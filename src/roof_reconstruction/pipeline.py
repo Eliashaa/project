@@ -5,7 +5,7 @@ from shapely.geometry import MultiPoint
 
 from .config import ReconstructionConfig
 from .evaluation import evaluate
-from .footprints import footprint_from_lines, select_near_cloud
+from .footprints import footprint_from_lines, repair_footprint, select_near_cloud
 from .geometry import (
     assign_cells,
     merge_coplanar_faces,
@@ -39,6 +39,7 @@ class RoofReconstructor:
             name: select_near_cloud(layer, points, geo.search_radius, geo.hull_buffer)
             for name, layer in (self.layers or {}).items()
         }
+        footprint_repaired = False
         if self.layers is None:
             roof_xy = points[np.concatenate([plane.indices for plane in planes]), :2]
             footprint = MultiPoint(roof_xy).convex_hull.simplify(0.15)
@@ -46,6 +47,11 @@ class RoofReconstructor:
                 raise ReconstructionError("roof points do not form a usable footprint")
         else:
             footprint = footprint_from_lines(nearby["boundary"], points, geo.min_cell_area)
+            if footprint is None:
+                footprint = repair_footprint(
+                    nearby["boundary"], points, geo.min_cell_area, geo.line_snap_tolerance
+                )
+                footprint_repaired = footprint is not None
         if footprint is None:
             raise ReconstructionError("nearby boundary lines do not form a footprint")
         split_lines = prepare_split_lines(
@@ -67,5 +73,6 @@ class RoofReconstructor:
                 ground = min(float(face.coordinates[:, 2].min()) for face in faces) - self.config.walls.inferred_height
             result.walls = create_walls(footprint, faces, ground)
         result.metrics = evaluate(result, len(points))
+        result.metrics["footprint_repaired"] = int(footprint_repaired)
         return result
 

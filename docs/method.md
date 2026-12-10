@@ -15,8 +15,10 @@ clean boundary and structural lines.
    with deterministic RANSAC. Refit accepted planes using total least squares.
 3. Spatially select FKB lines using the point-cloud hull, polygonize `Takkant`,
    and choose the candidate with the greatest cloud overlap.
-4. Clip and extend ridge/building lines across the footprint, node the combined
-   linework, and polygonize it into roof cells.
+4. Clip mapped ridge and building lines to the footprint. Bridge dangling
+   endpoints only when a nearby line or footprint edge is within the snap
+   tolerance and ahead of the endpoint. Polygonize the resulting network into
+   roof cells.
 5. Assign each cell to the plane having the strongest buffered point support.
    Lift every 2D vertex analytically onto that plane.
 6. Merge adjacent cells assigned to the same plane and generate vertical walls

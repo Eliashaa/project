@@ -6,7 +6,7 @@ from itertools import combinations, pairwise
 
 import numpy as np
 from shapely.geometry import LineString, MultiPoint, Point, Polygon
-from shapely.ops import polygonize, snap, split, unary_union
+from shapely.ops import nearest_points, polygonize, snap, split, unary_union
 
 from .config import GeometryConfig
 from .models import Plane, RoofFace
@@ -17,45 +17,54 @@ def _line_parts(geometry) -> Iterable[LineString]:
         return
     if geometry.geom_type == "LineString":
         yield geometry
-    elif geometry.geom_type == "MultiLineString":
-        yield from geometry.geoms
-
-
-def _extend_line(line: LineString, distance: float) -> LineString:
-    coords = np.asarray(line.coords, dtype=float)
-    if len(coords) < 2:
-        return line
-    start_direction = coords[0] - coords[1]
-    end_direction = coords[-1] - coords[-2]
-    if np.linalg.norm(start_direction) < 1e-12 or np.linalg.norm(end_direction) < 1e-12:
-        return line
-    start = coords[0] + distance * start_direction / np.linalg.norm(start_direction)
-    end = coords[-1] + distance * end_direction / np.linalg.norm(end_direction)
-    return LineString(np.vstack((start, coords[1:-1], end)))
+    elif geometry.geom_type in {"MultiLineString", "GeometryCollection"}:
+        for part in geometry.geoms:
+            yield from _line_parts(part)
 
 
 def prepare_split_lines(line_layers: Iterable, footprint: Polygon, config: GeometryConfig) -> list[LineString]:
-    """Extend, clip, and snap structural lines so they divide the footprint."""
-    result: list[LineString] = []
+    """Keep mapped lines and bridge only short forward gaps at dangling ends."""
+    lines: list[LineString] = []
     for layer in line_layers:
         if layer is None or layer.empty:
             continue
         for geometry in layer.geometry:
             for line in _line_parts(geometry):
-                if not line.intersects(footprint.buffer(config.line_snap_tolerance)):
-                    continue
-                clipped = _extend_line(line, config.line_extension).intersection(footprint)
-                for part in _line_parts(clipped):
-                    aligned = snap(part, footprint.boundary, config.line_snap_tolerance)
-                    if aligned.length > config.line_snap_tolerance:
-                        result.append(aligned)
-    return result
+                lines.extend(_line_parts(line.intersection(footprint)))
+
+    bridges = []
+    for index, line in enumerate(lines):
+        coords = np.asarray(line.coords)[:, :2]
+        if line.is_ring:
+            continue
+        neighbors = [other for i, other in enumerate(lines) if i != index]
+        targets = unary_union([footprint.boundary, *neighbors])
+        for end, previous in ((coords[0], coords[1]), (coords[-1], coords[-2])):
+            point = Point(end)
+            distance = targets.distance(point)
+            if not 1e-7 < distance <= config.line_snap_tolerance:
+                continue
+            _, target = nearest_points(point, targets)
+            delta = np.asarray(target.coords[0]) - end
+            heading = end - previous
+            if delta @ heading < 0.5 * distance * np.linalg.norm(heading):
+                continue
+            bridge = LineString([point, target])
+            if footprint.buffer(1e-7).covers(bridge):
+                bridges.append(bridge)
+    if not bridges:
+        return lines
+    # Insert numerically coincident attachment points into the target lines.
+    attachments = MultiPoint([bridge.coords[-1] for bridge in bridges])
+    return [snap(line, attachments, 1e-7) for line in lines] + bridges
 
 
 def split_footprint(footprint: Polygon, lines: list[LineString], min_area: float) -> list[Polygon]:
     if not lines:
         return [footprint]
-    noded = unary_union([footprint.boundary, *lines])
+    endpoints = MultiPoint([xy for line in lines for xy in (line.coords[0], line.coords[-1])])
+    boundary = snap(footprint.boundary, endpoints, 1e-7)
+    noded = unary_union([boundary, *lines])
     cells = [p.intersection(footprint).buffer(0) for p in polygonize(noded)]
     return [p for p in cells if p.geom_type == "Polygon" and p.area >= min_area]
 

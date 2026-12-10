@@ -19,7 +19,6 @@ class GeometryConfig:
     search_radius: float = 10.0
     hull_buffer: float = 2.0
     line_snap_tolerance: float = 0.25
-    line_extension: float = 100.0
     min_cell_area: float = 0.5
     cell_point_buffer: float = 0.20
     min_cell_points: int = 3

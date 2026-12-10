@@ -1,9 +1,10 @@
 """Spatial selection and footprint construction from FKB-style line layers."""
 
 from collections.abc import Iterable
+from itertools import combinations
 
 import numpy as np
-from shapely.geometry import MultiPoint, Polygon
+from shapely.geometry import LineString, MultiPoint, Polygon
 from shapely.ops import polygonize, unary_union
 
 
@@ -46,5 +47,68 @@ def footprint_from_lines(boundaries, points: np.ndarray, min_area: float = 1.0) 
         overlap = polygon.intersection(cloud_hull).area / max(cloud_hull.area, 1e-9)
         return overlap, -polygon.centroid.distance(cloud_hull.centroid)
 
-    return max(candidates, key=score)
+    best = max(candidates, key=score)
+    return best if score(best)[0] > 0 else None
+
+
+def repair_footprint(
+    boundaries, points: np.ndarray, min_area: float, snap_tolerance: float
+) -> Polygon | None:
+    """Close unambiguous gaps without shifting the original FKB linework."""
+    if boundaries is None or boundaries.empty:
+        return None
+    network = unary_union(list(_iter_lines(boundaries.geometry)))
+    hull = MultiPoint(points[:, :2]).convex_hull
+    if hull.area < min_area:
+        return None
+
+    ends = {}
+    for line in _iter_lines([network]):
+        coords = np.asarray(line.coords)[:, :2]
+        for endpoint, neighbor in ((coords[0], coords[1]), (coords[-1], coords[-2])):
+            ends.setdefault(tuple(endpoint), []).append(endpoint - neighbor)
+    dangling = {xy: vectors[0] for xy, vectors in ends.items() if len(vectors) == 1}
+    candidates = {xy: [] for xy in dangling}
+    hull_band = hull.boundary.buffer(2 * snap_tolerance)
+    maximum_gap = min(5.0, 0.65 * np.sqrt(hull.area))
+
+    for first, second in combinations(dangling, 2):
+        delta = np.asarray(second) - first
+        length = np.linalg.norm(delta)
+        if length > maximum_gap or not length:
+            continue
+        if any(
+            vector @ direction < -0.15 * np.linalg.norm(vector) * length
+            for vector, direction in ((dangling[first], delta), (dangling[second], -delta))
+        ):
+            continue
+        bridge = LineString([first, second])
+        if length > snap_tolerance and bridge.intersection(hull_band).length < 0.9 * length:
+            continue
+        interior = LineString([bridge.interpolate(t, normalized=True) for t in (0.001, 0.999)])
+        if interior.intersects(network):
+            continue
+        candidates[first].append(second)
+        candidates[second].append(first)
+
+    bridges = [
+        LineString([first, second])
+        for first, matches in candidates.items()
+        if len(matches) == 1
+        for second in matches
+        if first < second and candidates[second] == [first]
+    ]
+    bridges = [bridge for bridge in bridges if not any(bridge.crosses(other) for other in bridges)]
+    if not bridges:
+        return None
+
+    def overlap(polygon: Polygon) -> float:
+        return polygon.intersection(hull).area / polygon.union(hull).area
+
+    repaired = [
+        polygon for polygon in polygonize(unary_union([network, *bridges]))
+        if polygon.area >= min_area and any(polygon.boundary.covers(bridge) for bridge in bridges)
+    ]
+    best = max(repaired, key=overlap, default=None)
+    return best if best is not None and overlap(best) >= 0.5 else None
 

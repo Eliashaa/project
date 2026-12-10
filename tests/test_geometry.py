@@ -1,14 +1,31 @@
+import geopandas as gpd
 import numpy as np
 from shapely.geometry import LineString, Polygon
 
 from roof_reconstruction.config import GeometryConfig
 from roof_reconstruction.geometry import (
     assign_cells,
+    prepare_split_lines,
     split_at_plane_intersections,
     split_footprint,
     stitch_roof_faces,
 )
 from roof_reconstruction.models import Plane, RoofFace
+
+
+def test_fkb_ridges_keep_mapped_junctions_and_bridge_only_short_gaps():
+    footprint = Polygon([(0, 0), (10, 0), (10, 10), (0, 10)])
+    main = LineString([(0, 5), (10, 5)])
+    branch = LineString([(5, 5.1), (5, 10)])
+    isolated = LineString([(2, 1), (2, 3)])
+    layer = gpd.GeoDataFrame(geometry=[main, branch, isolated])
+    lines = prepare_split_lines([layer], footprint, GeometryConfig())
+
+    assert any(line.equals(branch) for line in lines)
+    assert any(line.equals(isolated) for line in lines)
+    assert any(line.equals(LineString([(5, 5.1), (5, 5)])) for line in lines)
+    assert len(lines) == 4
+    assert sorted(cell.area for cell in split_footprint(footprint, lines, 0.5)) == [25, 25, 50]
 
 
 def test_split_and_lift_gable_roof():
